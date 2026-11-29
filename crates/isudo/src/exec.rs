@@ -50,6 +50,13 @@ pub(crate) fn run(approved: Approved, saved_core_limit: &CoreLimit, expiry: &Exp
     let argv_ptrs = pointers(&argv);
     let envp_ptrs = pointers(&envp);
 
+    // Said before the last checks, not between them and exec: a write to a
+    // full pipe may block, and nothing may hold the process after the
+    // expiry check. Whoever is watching (a person, or an agent showing
+    // "waiting on your phone") learns the wait is over the moment the
+    // phone answers, not only once the command prints something.
+    sys::write_stderr(b"isudo: approved\n");
+
     if let Err(fatal) = sys::restore_core_limit(saved_core_limit).and_then(|()| sys::default_sigpipe()) {
         return fatal;
     }

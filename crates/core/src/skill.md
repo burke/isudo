@@ -17,11 +17,14 @@ isudo launchctl kickstart -k system/com.openssh.sshd
 The call blocks until the user answers, usually within seconds, and gives up
 after about two minutes. Give the tool call running it a timeout comfortably
 above that (three minutes). It prints one line to standard error while it
-waits:
+waits, and one more the moment the phone approves, before the command runs:
 
 ```
 isudo: waiting for approval on Burke's iPhone (up to 2m00s; Ctrl-C to cancel)
+isudo: approved
 ```
+
+Anything after that line is the command's own output.
 
 ## What the user sees, and why it matters
 

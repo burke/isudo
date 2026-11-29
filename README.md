@@ -20,6 +20,7 @@ approve it with Face ID, and only that command, once.
 ```console
 $ isudo launchctl kickstart -k system/com.openssh.sshd
 isudo: waiting for approval on Burke's iPhone (up to 2m00s; Ctrl-C to cancel)
+isudo: approved
 ```
 
 <p align="center">

@@ -172,6 +172,8 @@ final class AppModel {
     /// sooner; the app works without them.
     func startPolling() {
         guard pollTask == nil, !isFixture else { return }
+        // Back in front: connections from before the phone slept may be dead.
+        RelayClient.resetSession()
         pollTask = Task { [weak self] in
             var tick = 0
             while !Task.isCancelled {
@@ -231,7 +233,13 @@ final class AppModel {
     private func fetchRequests(_ id: Data, relay: RelayClient, token: String) async {
         let delivered: [API.PendingRequest]
         do {
-            delivered = try await relay.pending(pairingID: Codec.hexEncode(id), token: token).requests
+            do {
+                delivered = try await relay.pending(pairingID: Codec.hexEncode(id), token: token).requests
+            } catch RelayError.timedOut {
+                // Most likely a dead pooled connection: once more on a fresh one.
+                RelayClient.resetSession()
+                delivered = try await relay.pending(pairingID: Codec.hexEncode(id), token: token).requests
+            }
         } catch RelayError.status(404), RelayError.status(401) {
             // The computer unpaired this phone.
             forget(id)

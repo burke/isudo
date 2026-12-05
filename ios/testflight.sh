@@ -20,6 +20,14 @@ TEAM=$(sed -n 's/^DEVELOPMENT_TEAM *= *//p' Local.xcconfig 2>/dev/null | head -1
 [ -n "$TEAM" ] || { echo "set DEVELOPMENT_TEAM in ios/Local.xcconfig first"; exit 1; }
 OUT=build/testflight
 ARCHIVE="$OUT/isudo.xcarchive"
+# Without an Apple ID signed in to Xcode (a build Mac reached over ssh), sign with an App Store Connect API key:
+# ASC_KEY_ID and ASC_ISSUER_ID name it, and it is ~/.appstoreconnect/private_keys/AuthKey_<id>.p8 (or ASC_KEY_PATH).
+# The key needs the Admin role to create certificates and profiles and to use Apple's cloud signing.
+AUTH=()
+if [ -n "${ASC_KEY_ID:-}" ]; then
+  AUTH=(-authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "${ASC_ISSUER_ID:?set ASC_ISSUER_ID too}"
+        -authenticationKeyPath "${ASC_KEY_PATH:-$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8}")
+fi
 brief() { grep -E "^/.*: (error|warning):|error:|ARCHIVE (SUCCEEDED|FAILED)|EXPORT (SUCCEEDED|FAILED)|Upload|upload|Uploaded|ITMS" | cut -c1-400 | sort -u; }
 
 case "${1:-}" in
@@ -30,7 +38,7 @@ archive)
   mkdir -p "$OUT"
   xcodebuild archive -project Isudo.xcodeproj -scheme Isudo -configuration Release \
     -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" -derivedDataPath build \
-    -allowProvisioningUpdates CURRENT_PROJECT_VERSION="$BUILD" >"$OUT/archive.log" 2>&1 || { brief <"$OUT/archive.log"; exit 1; }
+    -allowProvisioningUpdates ${AUTH[@]+"${AUTH[@]}"} CURRENT_PROJECT_VERSION="$BUILD" >"$OUT/archive.log" 2>&1 || { brief <"$OUT/archive.log"; exit 1; }
   echo "archived build $BUILD at ios/$ARCHIVE"
   ;;
 upload)
@@ -50,7 +58,7 @@ upload)
 </plist>
 PLIST
   xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportOptionsPlist "$OUT/export.plist" \
-    -exportPath "$OUT/export" -allowProvisioningUpdates >"$OUT/upload.log" 2>&1 || { brief <"$OUT/upload.log"; exit 1; }
+    -exportPath "$OUT/export" -allowProvisioningUpdates ${AUTH[@]+"${AUTH[@]}"} >"$OUT/upload.log" 2>&1 || { brief <"$OUT/upload.log"; exit 1; }
   brief <"$OUT/upload.log"
   echo "uploaded. It appears in TestFlight once App Store Connect has processed it."
   ;;

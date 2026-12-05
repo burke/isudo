@@ -2,7 +2,7 @@
 # Builds a release of the phone app, with the watch app inside it, and sends
 # it to App Store Connect for TestFlight.
 #
-#   ios/testflight.sh archive     build and sign, locally
+#   ios/testflight.sh archive     build, unsigned (ad-hoc), locally
 #   ios/testflight.sh upload      send the last archive to App Store Connect
 #
 # TestFlight is the way onto a watch that Xcode cannot reach: nothing has to
@@ -10,6 +10,12 @@
 # bundle identifier in App Store Connect, and Xcode signed in to the account
 # that owns it. Uploading creates a distribution certificate and profiles in
 # that account if there are none.
+#
+# The archive is not signed with a local identity: the apps get an ad-hoc
+# signature that only carries their entitlements, and the upload step signs
+# them for real with Apple's cloud signing. That needs no keychain, so it
+# works over ssh with nobody logged in (a local identity only signs inside
+# the macOS login session).
 set -euo pipefail
 cd "$(dirname "$0")"
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
@@ -38,7 +44,11 @@ archive)
   mkdir -p "$OUT"
   xcodebuild archive -project Isudo.xcodeproj -scheme Isudo -configuration Release \
     -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" -derivedDataPath build \
-    -allowProvisioningUpdates ${AUTH[@]+"${AUTH[@]}"} CURRENT_PROJECT_VERSION="$BUILD" >"$OUT/archive.log" 2>&1 || { brief <"$OUT/archive.log"; exit 1; }
+    CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="$BUILD" >"$OUT/archive.log" 2>&1 || { brief <"$OUT/archive.log"; exit 1; }
+  # Ad-hoc sign inside out (watch app first) so the entitlements survive into cloud signing.
+  APP=$(ls -d "$ARCHIVE"/Products/Applications/*.app)
+  for w in "$APP"/Watch/*.app; do [ -d "$w" ] && codesign -f -s - "$w"; done
+  codesign -f -s - --entitlements App/Isudo.entitlements "$APP"
   echo "archived build $BUILD at ios/$ARCHIVE"
   ;;
 upload)

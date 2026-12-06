@@ -251,6 +251,23 @@ final class AppModel {
             diagnostics.error("could not fetch requests: \(String(describing: error), privacy: .public)")
             return
         }
+        accept(delivered, pairingID: id)
+    }
+
+    /// A notification about a request. The relay sends the request along,
+    /// sealed to this phone, when it is small: then the card shows at once,
+    /// before the phone has any path to the relay (just woken, a cold tailnet
+    /// tunnel took ~10 s).
+    func received(_ pushed: Notifications.Pushed) {
+        guard !isFixture, let pairingID = try? Codec.hexDecode(pushed.pairingHex),
+              pairings.contains(where: { $0.pairingID == pairingID && $0.active })
+        else { return }
+        let delivered = API.PendingRequest(requestID: pushed.requestID, expiresAt: pushed.expiresAt, envelope: pushed.envelope)
+        accept([delivered], pairingID: pairingID)
+    }
+
+    /// Opens delivered requests into cards, however they arrived.
+    private func accept(_ delivered: [API.PendingRequest], pairingID id: Data) {
         let kem: P256.KeyAgreement.PrivateKey
         do {
             kem = try PairingSecrets.kemPrivate(pairingIDHex: Codec.hexEncode(id), from: secrets)

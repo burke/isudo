@@ -26,6 +26,24 @@ enum Notifications {
         (userInfo["isudo"] as? [String: Any])?["r"] as? String
     }
 
+    /// A request that came sealed in its own notification, copied out of
+    /// userInfo so it can cross to the main actor.
+    struct Pushed: Sendable {
+        var pairingHex: String
+        var requestID: String
+        var expiresAt: UInt64
+        var envelope: String
+    }
+
+    static func pushed(in userInfo: [AnyHashable: Any]) -> Pushed? {
+        guard let fields = userInfo["isudo"] as? [String: Any], fields["done"] as? Bool != true,
+              let requestID = fields["r"] as? String, let envelope = fields["e"] as? String,
+              let pairingHex = fields["p"] as? String
+        else { return nil }
+        let expiresAt = (fields["x"] as? NSNumber)?.uint64Value ?? 0
+        return Pushed(pairingHex: pairingHex, requestID: requestID, expiresAt: expiresAt, envelope: envelope)
+    }
+
     /// Whether a push says a request has been answered, and which.
     static func settledRequestID(in userInfo: [AnyHashable: Any]) -> String? {
         guard let fields = userInfo["isudo"] as? [String: Any], fields["done"] as? Bool == true else { return nil }
@@ -93,6 +111,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
+        if let pushed = Notifications.pushed(in: notification.request.content.userInfo) {
+            await MainActor.run { Self.model?.received(pushed) }
+        }
         await Self.refresh()
         return []
     }
@@ -100,6 +121,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
     ) async {
+        if let pushed = Notifications.pushed(in: response.notification.request.content.userInfo) {
+            await MainActor.run { Self.model?.received(pushed) }
+        }
         await Self.refresh()
     }
 

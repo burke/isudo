@@ -105,6 +105,11 @@ pub struct Push {
     /// A watch that is handed the notification can then show the request
     /// without fetching anything.
     pub delegate_envelope: Option<String>,
+    /// The request sealed to the phone, when it fits beside the delegate's.
+    /// Tapping the notification then shows the card with nothing fetched:
+    /// a phone just woken often has no working path to the relay for
+    /// several seconds (a cold tailnet tunnel), which held the card back.
+    pub envelope: Option<String>,
 }
 
 /// A request was answered. The shell tells the phone, quietly, so that the
@@ -629,16 +634,21 @@ impl Relay {
             }
         }
         let device = record.claim.as_ref().and_then(|claim| claim.device.clone()).filter(|_| !body.quiet);
+        let delegate_envelope = delegate_envelopes
+            .first()
+            .map(|(_, envelope)| envelope.clone())
+            .filter(|envelope| envelope.len() <= MAX_PUSHED_ENVELOPE);
+        // Both envelopes share one budget, so the push stays under Apple's limit.
+        let room = MAX_PUSHED_ENVELOPE.saturating_sub(delegate_envelope.as_ref().map_or(0, String::len));
+        let envelope = Some(body.envelope.clone()).filter(|envelope| envelope.len() <= room);
         let push = device.map(|device| Push {
             device,
             pairing_id: body.pairing_id.clone(),
             request_id: body.request_id.clone(),
             host_name: record.host_name.clone(),
             expires_at: body.expires_at,
-            delegate_envelope: delegate_envelopes
-                .first()
-                .map(|(_, envelope)| envelope.clone())
-                .filter(|envelope| envelope.len() <= MAX_PUSHED_ENVELOPE),
+            delegate_envelope,
+            envelope,
         });
         let pending = PendingRecord {
             pairing_id: pairing,

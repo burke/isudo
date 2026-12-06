@@ -109,14 +109,17 @@ impl Apns {
 
     /// What the app receives for a waiting request.
     ///
-    /// The request itself is never in the clear here. If the pairing has a
-    /// watch and the request is small, it rides along sealed to the watch,
-    /// so that a watch handed this notification can show it at once.
+    /// The request itself is never in the clear here. If it is small, it rides
+    /// along sealed to the phone ("e") and to a watch ("w"), so that whichever
+    /// is handed this notification can show it at once.
     fn waiting_payload(&self, push: &Push) -> serde_json::Value {
         let body = self.wording.body.replace("{host}", &push.host_name);
         let mut ours = json!({ "p": push.pairing_id, "r": push.request_id, "x": push.expires_at });
         if let (Some(envelope), Some(fields)) = (&push.delegate_envelope, ours.as_object_mut()) {
             let _ = fields.insert("w".to_owned(), json!(envelope));
+        }
+        if let (Some(envelope), Some(fields)) = (&push.envelope, ours.as_object_mut()) {
+            let _ = fields.insert("e".to_owned(), json!(envelope));
         }
         let mut payload = json!({
             "aps": {
@@ -243,6 +246,7 @@ mod tests {
             host_name: "burke-mbp".into(),
             expires_at: 1_795_000_120,
             delegate_envelope: delegate_envelope.map(str::to_owned),
+            envelope: None,
         }
     }
 
@@ -264,6 +268,13 @@ mod tests {
         longest.host_name = "x".repeat(64);
         assert!(apns.waiting_payload(&longest).to_string().len() < 4096);
         assert_eq!(plain["aps"]["alert"]["body"], "burke-mbp wants to run a command as root");
+
+        // The phone's own copy rides along too, so a tap shows the card at once.
+        let mut mine = push(None);
+        mine.envelope = Some("B".repeat(500));
+        let with_phone = apns.waiting_payload(&mine);
+        assert_eq!(with_phone["isudo"]["e"], "B".repeat(500));
+        assert!(plain["isudo"].get("e").is_none());
     }
 
     #[test]
